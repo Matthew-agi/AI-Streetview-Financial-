@@ -1,0 +1,37 @@
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+build/
+dist/
+
+# Environments
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+.envrc
+
+# IDE
+.vscode/
+.idea/
+
+# Cache/data/output
+.cache/
+**/.cache/
+**/cache/
+data/cache/
+src/data/cache/
+data/snapshots/
+outputs/
+tables_csv/
+
+# Generated reports/artifacts
+*_report.html
+*_report.pdf
+*_extracted_tables.html
+*_final_report.pdf
+*_final_report.md
+*_final_report.txt
