@@ -1,3 +1,6 @@
+# Quick Notes
+This repository was an old project to prove to a friend how powerful LLMs could be and that many tasks require a harness. It has been refactored recently and should be functional. I do not guarantee bug free execution. I intend to continue development to implement RLM, backtests and RL env functionality.
+
 # SEC Reporting Pipeline
 
 Refactored workspace for generating equity research reports from SEC filings and market data.
