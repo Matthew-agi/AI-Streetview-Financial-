@@ -1,0 +1,8 @@
+Also save submission/forecast.json keyed by 3m, 6m, 1y, 5y. Values have stock, industry, market, scenarios, drivers.
+First three are ordered [p10,p50,p90] for cumulative simple shareholder total returns with distributions reinvested,
+stock return minus the specified industry return and stock return minus market return respectively. Use decimals.
+scenarios gives [bear,base,bull] probabilities summing to 1 for industry spread below, inside inclusive and above bands.
+drivers contains median estimates for requested driver names only, {} if absent. From latest public TTM to future TTM,
+revenue_growth and dilution are cumulative revenue and share growth, gross_margin and operating_margin changes in ratios,
+eps change in diluted EPS / starting share price, fcf change in (operating cash minus capital expenditure) / starting sales.
+log_ps is change in log(market cap / latest public TTM revenue) at trading endpoints. Use consistent share basis.
