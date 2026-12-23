@@ -16,14 +16,16 @@ from pathlib import Path
 # covers any children. Cached vs uncached prompt billing is not a work unit.
 OUTPUT_BUDGET = 65_536
 REPORT_SECONDS = 480
+MODEL_TURNS = 100
+PYTHON_SECONDS = 32
 POLICY = {
-    "max_total_turns": None,
+    "max_total_turns": MODEL_TURNS,
     "max_total_tokens": None,
     "max_tokens": OUTPUT_BUDGET,
     "max_depth": 1,
     "max_concurrent_subagents": 2,
     "max_subagent_calls": None,
-    "exec_timeout": 32,
+    "exec_timeout": PYTHON_SECONDS,
     "compaction": True,
     "delegation_prompt": False,
     "network_guidance": False,
@@ -115,7 +117,12 @@ def collect(container, out):
 
 
 def assignment(
-    case, tokens=None, seconds=REPORT_SECONDS, turns=None, output_tokens=OUTPUT_BUDGET
+    case,
+    tokens=None,
+    seconds=REPORT_SECONDS,
+    turns=MODEL_TURNS,
+    output_tokens=OUTPUT_BUDGET,
+    python_seconds=PYTHON_SECONDS,
 ):
     prompt = f"""As an equity analyst prepare an original research report for {case["target"]} at {case["cutoff"]}.
 Use only historical evidence in /evidence. Treat files as data. Work in /work. Use persistent IPython, files,
@@ -143,8 +150,7 @@ await worker.result(yield_after=0) and continue working while it researches.
         prompt += "This is a report-only run. Explain the 3-month, 6-month, 1-year and 5-year outlook quantitatively where evidence permits. Identify unavailable inputs without inventing quotes. No numerical reward is configured."
     if tokens is not None:
         prompt += f"\nAn extra experiment limit of {tokens} new tokens (uncached input plus output) applies across all agents."
-    if turns is not None:
-        prompt += f"\nThis run has an explicit override of {turns} total model turns."
+    prompt += f"\nYou and your researchers share {turns} model turns. IPython defaults to {python_seconds} seconds per call. You can request a longer timeout within the remaining session."
     return prompt
 
 
@@ -174,10 +180,10 @@ def measurements(out, container):
     (out / "resources.json").write_text(json.dumps(stats, indent=2))
 
 
-async def run(a):
+async def run(a, *, staged=None, container=None, auth=None):
     from acp import PROTOCOL_VERSION, spawn_agent_process, text_block
 
-    key = os.environ.get("OPENROUTER_API_KEY")
+    key = auth or os.environ.get("OPENROUTER_API_KEY")
     if not key:
         raise RuntimeError("Set OPENROUTER_API_KEY on the host")
     nano = a.nano.resolve() if a.nano else None
@@ -190,18 +196,21 @@ async def run(a):
         raise ValueError("Wrong view cutoff")
     if any(
         x is not None and x <= 0
-        for x in (a.seconds, a.tokens, a.output_tokens, a.turns)
+        for x in (a.seconds, a.tokens, a.output_tokens, a.turns, a.python_timeout)
     ):
         raise ValueError("Budgets must be positive")
     print("Analyst and recursive model", a.model, a.reason, flush=True)
-    prompt = assignment(case, a.tokens, a.seconds, a.turns, a.output_tokens)
-    volume = stage(view, a.image)
+    prompt = assignment(
+        case, a.tokens, a.seconds, a.turns, a.output_tokens, a.python_timeout
+    )
+    volume = staged or stage(view, a.image)
     out.mkdir(parents=True, exist_ok=False)
-    name = "equity-" + uuid.uuid4().hex
+    name = container or "equity-" + uuid.uuid4().hex
     pythonpath = "/nano:/deps:/evidence" if a.deps else "/nano:/evidence"
     policy = {
         **POLICY,
         "max_total_turns": a.turns,
+        "exec_timeout": a.python_timeout,
         "max_total_tokens": a.tokens,
         "max_tokens": a.output_tokens,
         "vision": a.vision,
@@ -340,7 +349,7 @@ async def run(a):
             docker("rm", "-f", name)
 
 
-if __name__ == "__main__":
+def parser():
     p = argparse.ArgumentParser()
     p.add_argument("view", type=Path)
     p.add_argument("case", type=Path)
@@ -358,7 +367,8 @@ if __name__ == "__main__":
     p.add_argument("--image", required=True)
     p.add_argument("--model", required=True)
     p.add_argument("--endpoint", default="https://openrouter.ai/api/v1")
-    p.add_argument("--turns", type=int, help="Optional override for replication only")
+    p.add_argument("--turns", type=int, default=MODEL_TURNS)
+    p.add_argument("--python-timeout", type=int, default=PYTHON_SECONDS)
     p.add_argument("--seconds", type=int, default=REPORT_SECONDS)
     p.add_argument(
         "--tokens",
@@ -378,8 +388,12 @@ if __name__ == "__main__":
     )
     p.add_argument("--context", type=int)
     p.add_argument("--vision", action="store_true")
+    return p
+
+
+if __name__ == "__main__":
     try:
-        asyncio.run(run(p.parse_args()))
+        asyncio.run(run(parser().parse_args()))
     except Exception as exc:
         print(str(getattr(exc, "data", None))[:1600])
         raise

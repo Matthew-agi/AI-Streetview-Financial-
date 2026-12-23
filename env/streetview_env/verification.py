@@ -57,7 +57,7 @@ def evidence(view, case, dispute, a, b):
     }
 
 
-async def verify(bundle, *, transport=None):
+async def verify(bundle, *, transport=None, client=None):
     import json
 
     from .comparisons import complete
@@ -66,7 +66,7 @@ async def verify(bundle, *, transport=None):
         {"role": "system", "content": INSTRUCTION},
         {"role": "user", "content": json.dumps(bundle)},
     ]
-    return await complete(messages, role="VERIFIER", transport=transport)
+    return await complete(messages, role="VERIFIER", transport=transport, client=client)
 
 
 def resolve(decision, records):

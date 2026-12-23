@@ -45,6 +45,10 @@ The [worked fixture](tests/test_financial_case.py) exercises the seven drivers, 
 
 ## Analyst
 
+The analyst and its children share 100 model work turns and 480 seconds. Each agent has 65,536 generated tokens including reasoning. IPython defaults to a 32-second timeout per call. The CLI accepts `--turns` and `--python-timeout`. An analyst can request a different cell timeout within the remaining rollout. An interrupted session retains partial work without a final grade.
+
+For policy training use the [Prime RL adapter](prime.md). The following standalone instructions run a hosted analyst.
+
 The tested clean worker image uses a pinned [nano-RLM revision](https://github.com/PrimeIntellect-ai/nano-rlm/tree/b0e934c3262c84682667293c31f4978d7bc4d51e). The build copies its source inside the image so it works with a separate Docker VM. The host runtime uses the same checkout.
 
 ```sh
@@ -67,7 +71,7 @@ The [scripted worker test](tests/mock_analyst.py) serves local responses at http
 
 ## Grading
 
-A caller can obtain the financial subtotal for one submission immediately with [score_forecast](streetview_env/scoring.py). The combined CLI accepts a mapping of run IDs to issuer paths, including sparse batches. Each issuer is independent. With only one report for an issuer it returns the financial subtotal with status awaiting_comparison. For asynchronous use each ready issuer can be submitted in its own invocation.
+A caller can obtain the financial subtotal for one submission immediately with [score_forecast](streetview_env/scoring.py). The combined CLI accepts a mapping of run IDs to issuer paths, including sparse batches. Each issuer is independent. With only one report for an issuer it returns the financial subtotal with status awaiting_comparison. The CLI grades different issuers concurrently and returns one combined file. All use a shared connection pool limited by `--judge-concurrency` (default 3). Prime returns each episode independently.
 
 ```json
 {"first":{"AAPL":"outputs/apple1"},"second":{"AAPL":"outputs/apple2"}}

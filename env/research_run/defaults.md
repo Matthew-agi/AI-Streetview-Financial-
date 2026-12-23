@@ -1,14 +1,15 @@
-# Execution settings under review
+# Execution settings
 
 The analyst controls editing, valuation, research order and submission. The numerical settings below describe the implementation. No experiment has established the reward-maximizing values.
 
 | Setting | Value | Basis or limitation |
 |---|---|---|
-| Analyst turns and total child launches | No fixed count | All eight old sessions hit the previous 20-call cap. Natural completion counts were censored. |
+| Model turns | 100 shared across analyst and children | Approved research allowance. A turn is a model work turn, independent of how many tool calls it emits. Native compaction is separate. |
+| Child launches | No separate count | Children share the turn and time limits. |
 | Generated tokens | 65,536 per agent including reasoning | Twice the largest previous generation of 32,340, rounded up. Each child has its own allowance. Checked after responses. |
 | Aggregate prompt and completion limit | None unless --tokens is set | Cached prompt billing varies between endpoints. |
 | Session time | 480 seconds shared by root and children | Approximate previous slowest throughput of 144 tokens per second would need 455 seconds for the full allowance. Timing mixed provider and local timestamps. |
-| Python | Persistent IPython, ordinary timeout 32 seconds | Includes the engine’s 30-second child wait and about two seconds for work. The old slowest cell took 1.59 seconds. Longer waits can be requested within the session. There is no separate CPU timeout. |
+| Python | Persistent IPython, ordinary timeout 32 seconds | Includes the engine’s 30-second child wait and about two seconds for work. The old slowest cell took 1.59 seconds. The analyst may request a different timeout per cell, up to the nano-RLM ceiling of 600 seconds and bounded by the remaining rollout clock. There is no separate CPU timeout. |
 | Displayed tool result | 20,000 UTF-8 bytes plus an omission notice for clipped output | Inherited from nano-RLM. First and last 10,000 bytes. Only five of 160 [replayed results](../../history.md#preview-replay) were clipped, all inventories. Separate stdout capture of up to 1 MiB. Variables and files retain what the analyst stores. |
 | Search | Ten matches, 200 characters each side, adjustable | Library defaults. Verifier uses those same defaults per literal query. |
 | Delegation | Depth 1, two concurrent inference calls across the tree | Permits the root and one researcher to overlap. No comparative quality measurement. |

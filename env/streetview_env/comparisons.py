@@ -2,11 +2,13 @@
 
 import asyncio
 import base64
+import inspect
 import json
 import math
 import os
 import random
 import secrets
+from contextlib import nullcontext
 from io import BytesIO
 from itertools import combinations
 from statistics import mean
@@ -208,7 +210,7 @@ def request_body(model, messages, level="low"):
     return body
 
 
-async def complete(messages, *, role, transport=None):
+async def complete(messages, *, role, transport=None, client=None):
     prefix = "STREETVIEW_" + role
     model = os.environ[prefix + "_MODEL"]
     url = os.environ[prefix + "_URL"].rstrip("/") + "/chat/completions"
@@ -216,10 +218,13 @@ async def complete(messages, *, role, transport=None):
     if key := os.getenv(prefix + "_KEY"):
         headers["Authorization"] = "Bearer " + key
     level = os.getenv(prefix + "_EFFORT", "low").strip().lower()
-    async with httpx.AsyncClient(
-        timeout=180, transport=transport, trust_env=False
-    ) as client:
-        response = await client.post(
+    session = (
+        nullcontext(client)
+        if client is not None
+        else httpx.AsyncClient(timeout=180, transport=transport, trust_env=False)
+    )
+    async with session as connection:
+        response = await connection.post(
             url, headers=headers, json=request_body(model, messages, level)
         )
         response.raise_for_status()
@@ -231,13 +236,31 @@ async def complete(messages, *, role, transport=None):
     return decision, payload.get("usage", {})
 
 
-async def review(case, a, b, topics, *, fact_check=False, transport=None):
+async def review(case, a, b, topics, *, fact_check=False, transport=None, client=None):
     messages = prompt(case, a, b, topics, fact_check=fact_check)
-    decision, usage = await complete(messages, role="JUDGE", transport=transport)
+    decision, usage = await complete(
+        messages, role="JUDGE", transport=transport, client=client
+    )
     marks = {next(iter(topics)): decision}
     if fact_check and isinstance(decision, dict) and set(decision) == {"dispute"}:
         return marks, usage
     return validate(marks, topics), usage
+
+
+class JudgePool:
+    """One connection pool and request budget for every cohort on this worker."""
+
+    def __init__(self, concurrency=3):
+        if concurrency < 1:
+            raise ValueError("Expected positive judge concurrency")
+        self.gate = asyncio.Semaphore(concurrency)
+        self.client = httpx.AsyncClient(timeout=180, trust_env=False)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *exc):
+        await self.client.aclose()
 
 
 async def compare_group(
@@ -249,53 +272,67 @@ async def compare_group(
     fact_check=False,
     view=None,
     verifier=verification.verify,
+    pool=None,
 ):
     """One independently randomized presentation per pair and subject."""
     names = sorted(entries)
     if len(names) < 2:
         raise ValueError("Need at least two rollouts for a comparative grade")
-    data = {i: collect(entries[i]) for i in names}
-    if any(not v["files"] and not v["images"] for v in data.values()):
-        raise ValueError(
-            "Empty or unreadable submission. Inspect delivery before comparison."
-        )
     if seed is None:
         seed = secrets.randbits(64)
-    semaphore = asyncio.Semaphore(3)
+
+    async def prepare(item):
+        path = await item if inspect.isawaitable(item) else item
+        submission = await asyncio.to_thread(collect, path)
+        if not submission["files"] and not submission["images"]:
+            raise ValueError(
+                "Empty or unreadable submission. Inspect delivery before comparison."
+            )
+        return submission
 
     async def evaluate(i, j, topic):
+        # Wait for these analysts before taking a slot. A slow third analyst
+        # cannot delay a ready pair or tie up the shared judge pool.
+        a, b = await prepared[i], await prepared[j]
         topics = {topic: TOPICS[topic]}
-        async with semaphore:
-            options = {"fact_check": True} if fact_check else {}
-            marks, usage = await judge(case, data[i], data[j], topics, **options)
-            record = {"left": i, "right": j, "usage": usage}
-            if not isinstance(marks, dict) or set(marks) != {topic}:
-                raise ValueError("Expected one section decision")
-            decision = marks[topic]
-            if isinstance(decision, dict) and "dispute" in decision:
-                if not fact_check or view is None or set(decision) != {"dispute"}:
-                    raise ValueError("Unexpected dispute")
-                dispute = decision["dispute"]
-                bundle = await asyncio.to_thread(
-                    verification.evidence, view, case, dispute, data[i], data[j]
-                )
-                record.update(topic=topic, dispute=dispute)
-                if not bundle["records"]:
-                    return {**record, "pending": "No matching evidence"}
-                result, cost = await verifier(bundle)
-                record.update(verification=result, verifier_usage=cost)
-                verdict = verification.resolve(result, bundle["records"])
-                if verdict is None:
-                    return {
-                        **record,
-                        "pending": "Unresolved or unsupported verification",
-                    }
-                marks = {topic: verdict}
-            return {**record, "marks": validate(marks, topics)}
+        options = {"fact_check": True} if fact_check else {}
+        if judge is review:
+            options["client"] = service.client
+        async with service.gate:
+            marks, usage = await judge(case, a, b, topics, **options)
+        record = {"left": i, "right": j, "usage": usage}
+        if not isinstance(marks, dict) or set(marks) != {topic}:
+            raise ValueError("Expected one section decision")
+        decision = marks[topic]
+        if isinstance(decision, dict) and "dispute" in decision:
+            if not fact_check or view is None or set(decision) != {"dispute"}:
+                raise ValueError("Unexpected dispute")
+            dispute = decision["dispute"]
+            bundle = await asyncio.to_thread(
+                verification.evidence, view, case, dispute, a, b
+            )
+            record.update(topic=topic, dispute=dispute)
+            if not bundle["records"]:
+                return {**record, "pending": "No matching evidence"}
+            options = (
+                {"client": service.client} if verifier is verification.verify else {}
+            )
+            async with service.gate:
+                result, cost = await verifier(bundle, **options)
+            record.update(verification=result, verifier_usage=cost)
+            verdict = verification.resolve(result, bundle["records"])
+            if verdict is None:
+                return {**record, "pending": "Unresolved or unsupported verification"}
+            marks = {topic: verdict}
+        return {**record, "marks": validate(marks, topics)}
 
-    log = await asyncio.gather(
-        *(evaluate(i, j, s) for i, j, s in schedule(names, seed))
-    )
+    async with nullcontext(pool) if pool is not None else JudgePool() as service:
+        async with asyncio.TaskGroup() as tg:
+            prepared = {i: tg.create_task(prepare(entries[i])) for i in names}
+            jobs = [
+                tg.create_task(evaluate(i, j, s)) for i, j, s in schedule(names, seed)
+            ]
+        log = [job.result() for job in jobs]
     result = {"seed": seed, "reviews": log}
     if any("pending" in v for v in log):
         return {**result, "status": "pending_verification"}

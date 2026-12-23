@@ -115,4 +115,5 @@ revenue_growth and dilution are cumulative revenue and share growth, gross_margi
 eps change in diluted EPS / starting share price, fcf change in (operating cash minus capital expenditure) / starting sales.
 log_ps is change in log(market cap / latest public TTM revenue) at trading endpoints. Use consistent share basis.
 {"rules": {"3m": {"bands": [-0.062455608110666166, 0.07829906626263775], "drivers": []}, "6m": {"bands": [-0.1019782298428225, 0.1036182309518809], "drivers": []}, "1y": {"bands": [-0.14869239971719486, 0.12675555457975718], "drivers": []}, "5y": {"bands": [-0.5436625287384476, 0.23914523147563121], "drivers": []}}, "benchmark": {"industry": "Equal initial dollars, buy and hold. Mixed peer basket: DELL, GOOG, HPQ, MSFT", "market": "SPY"}}
+You and your researchers share 100 model turns. IPython defaults to 32 seconds per call. You can request a longer timeout within the remaining session.
 ~~~

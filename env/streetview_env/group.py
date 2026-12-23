@@ -23,6 +23,7 @@ async def grade_runs(
     judge=comparisons.review,
     fact_check=False,
     verifier=verification.verify,
+    judge_concurrency=3,
 ):
     """Input is {run_id: {issuer: path}}. Each issuer may be submitted separately."""
     if (packet is None) != (hidden is None):
@@ -32,7 +33,7 @@ async def grade_runs(
     if seed is None:
         seed = secrets.randbits(64)
     cutoff = (view / "cutoff.txt").read_text()
-    evidence_id = version(view)
+    evidence_id = await asyncio.to_thread(version, view)
     seen = set()
     cases = {}
     entries = {}
@@ -74,9 +75,8 @@ async def grade_runs(
             results[run][issuer] = item
 
     reviews = {}
-    for issuer, group in entries.items():
-        if len(group) < 2:
-            continue
+
+    async def grade_issuer(issuer, group):
         comparison = await comparisons.compare_group(
             cases[issuer],
             group,
@@ -85,6 +85,7 @@ async def grade_runs(
             fact_check=fact_check,
             view=view,
             verifier=verifier,
+            pool=pool,
         )
         reviews[issuer] = comparison
         for run in group:
@@ -100,6 +101,14 @@ async def grade_runs(
                 item["reward"] = sum(item["rewards"].values())
             else:
                 item["reward"] = writing
+
+    async with (
+        comparisons.JudgePool(judge_concurrency) as pool,
+        asyncio.TaskGroup() as tg,
+    ):
+        for issuer, group in entries.items():
+            if len(group) >= 2:
+                tg.create_task(grade_issuer(issuer, group))
 
     return {
         "scores": results,
@@ -133,6 +142,7 @@ def main():
     for field in ("packet", "hidden"):
         p.add_argument("--" + field, type=Path)
     p.add_argument("--seed", type=int)
+    p.add_argument("--judge-concurrency", type=int, default=3)
     p.add_argument(
         "--fact-check",
         action="store_true",
@@ -149,6 +159,7 @@ def main():
             hidden=json.loads(a.hidden.read_text()) if a.hidden else None,
             seed=a.seed,
             fact_check=a.fact_check,
+            judge_concurrency=a.judge_concurrency,
         )
     )
     a.output.write_text(json.dumps(result, indent=2, allow_nan=False))

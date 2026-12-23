@@ -22,8 +22,9 @@ uv run --locked --extra ingest python -m unittest discover -s tests
 uv run --locked --extra ingest python -m unittest discover -s ../research
 ```
 
-The tests use fixtures and scripted responses. They require no paid model calls. A live analyst additionally needs Docker, nano-RLM, evidence and a model endpoint. The grading CLI works with completed local runs. Prime RL training is not connected.
+The tests use fixtures and scripted responses. They require no paid model calls. A live analyst additionally needs Docker, nano-RLM, evidence and a model endpoint. The grading CLI works with completed local runs. The Prime RL adapter has passed a scripted CPU replay through training batch assembly. A live GPU optimizer step remains unverified.
 
+- [Prime RL setup and throughput checks](env/prime.md)
 - [Running the environment and grading](env/README.md)
 - [Exact analyst, comparison and verifier prompts](env/research_run/prompts.md)
 - [Rewards and unresolved cases](env/research_run/rewards.md)
