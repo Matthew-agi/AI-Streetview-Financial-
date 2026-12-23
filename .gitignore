@@ -35,9 +35,3 @@ tables_csv/
 *_final_report.pdf
 *_final_report.md
 *_final_report.txt
-
-# Local experiments and private market/filing records
-.ruff_cache/
-env/cpu-results/
-data/
-*.log
